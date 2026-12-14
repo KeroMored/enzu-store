@@ -1,370 +1,239 @@
-# متجر كوالا - KOALA STORE
+# 🛍️ Enzu Store
 
-<div align="center">
-
-**منصة التجارة الإلكترونية الحديثة**
-
-[![Flutter](https://img.shields.io/badge/Flutter-3.10.7-blue)](https://flutter.dev/)
-[![Firebase](https://img.shields.io/badge/Firebase-Hosting-orange)](https://firebase.google.com/)
-[![Status](https://img.shields.io/badge/Status-Production%20Ready-success)](https://quiz-d728a.web.app)
-
-🌐 **[quiz-d728a.web.app](https://quiz-d728a.web.app)**
-
-</div>
-
----
-
-## 🚀 البدء السريع
-
-### للتطوير المحلي:
-
-```bash
-# 1. تشغيل التطبيق
-flutter run -d chrome
-
-# 2. بناء المشروع
-flutter build web --release
-
-# 3. النشر على Firebase
-firebase deploy --only hosting
-```
-
----
-
-## 📚 التوثيق الرئيسي
-
-| الملف | الوصف |
-|-------|--------|
-| **[📖 IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)** | خطة التنفيذ الكاملة |
-| **[🔥 FIREBASE_SETUP.md](FIREBASE_SETUP.md)** | إعداد Firebase |
-| **[🔐 AUTH_SYSTEM.md](AUTH_SYSTEM.md)** | نظام المصادقة والأدوار |
-| **[📝 RECENT_UPDATES.md](RECENT_UPDATES.md)** | آخر التحديثات |
-
----
+متجر إلكتروني متكامل مبني باستخدام Flutter و Firebase
 
 ## ✨ المميزات الرئيسية
 
-### 🛒 للعملاء
-- تسجيل دخول بواسطة Google (للجميع)
-- تصفح المنتجات مع بحث وفلترة
-- إضافة للسلة والطلبات
-- تتبع الطلبات
-- تصميم متجاوب بالكامل
+### 🎯 للعملاء
+- 🛒 تصفح المنتجات والفئات
+- 🎨 اختيار متعدد للألوان والمقاسات
+- 🎁 ألعاب ترفيهية (عجلة الحظ، سكراتش، XO)
+- 💰 نقاط الولاء والكوبونات
+- 📦 تتبع الطلبات
+- 💬 التواصل عبر واتساب
+- 🌐 دعم كامل للغة العربية
 
-### 👨‍💼 لوحة التحكم (للمشرفين فقط)
-- 📦 إدارة المنتجات (CRUD) مع pagination
-- 📋 إدارة الطلبات مع pagination
-- 📊 لوحة إحصائيات شاملة
-- 💰 إدارة المصروفات
-- 📈 تقارير المبيعات والمخزون
-- 🔐 نظام تحكم بالأدوار (RBAC)
+### 👨‍💼 للإدارة
+- 📊 لوحة تحكم شاملة
+- 📦 إدارة المنتجات والمخزون
+- 🛍️ إدارة الطلبات
+- 💵 نظام محاسبي متكامل
+- 📈 تقارير وتحليلات
+- 🚚 إدارة الشحن والمناطق
+- 🎫 إدارة الكوبونات
+- 👥 إدارة المستخدمين
 
-### 🆕 التحديثات الأخيرة (26 أكتوبر 2026)
-- ✅ إصلاح حقل القيمة الشرائية (costPrice)
-- ✅ إضافة Pagination للطلبات والمنتجات (10 عناصر/صفحة)
-- ✅ نظام تسجيل دخول Google لجميع المستخدمين
-- ✅ نظام التحكم بالأدوار (user/admin)
-- ✅ تخزين المستخدمين في `users` collection
-- ✅ تحديث قواعد الأمان في Firestore
+## 🏗️ البنية التقنية
 
----
+### Frontend
+- **Framework**: Flutter 3.x
+- **State Management**: Cubit (flutter_bloc)
+- **Routing**: Go Router
+- **UI/UX**: Material Design 3 مع تصميم مخصص
 
-## 🔐 نظام المصادقة
+### Backend
+- **Firebase Authentication**: نظام تسجيل الدخول
+- **Cloud Firestore**: قاعدة البيانات
+- **Firebase Storage**: تخزين الصور
+- **Firebase Hosting**: استضافة التطبيق
 
-### كيف يعمل؟
+### المكتبات الرئيسية
+```yaml
+dependencies:
+  flutter_bloc: ^8.1.6
+  go_router: ^14.6.2
+  cloud_firestore: ^5.5.0
+  firebase_auth: ^5.3.3
+  firebase_storage: ^12.3.6
+  cached_network_image: ^3.4.1
+  intl: ^0.19.0
+```
 
-1. **تسجيل الدخول**: أي شخص يمكنه تسجيل الدخول بحساب Google
-2. **التخزين**: يتم حفظ المستخدم في `users` collection
-3. **الدور الافتراضي**: `user` (مستخدم عادي)
-4. **الترقية للمشرف**: يتم تغيير `role` إلى `admin` في Firestore يدوياً
+## 🚀 البدء السريع
 
-### الأدوار المتاحة:
+### المتطلبات
+- Flutter SDK (3.0 أو أحدث)
+- Firebase Project مع Firestore و Authentication
+- Node.js (لـ Firebase CLI)
 
-#### 👤 User (مستخدم عادي)
-- تصفح المنتجات
-- إنشاء الطلبات
-- عرض طلباته فقط
+### التثبيت
 
-#### 👨‍💼 Admin (مشرف)
-- كل صلاحيات المستخدم العادي
-- الوصول إلى `/admin`
-- إدارة المنتجات والطلبات
-- عرض التقارير والإحصائيات
-
-### كيفية جعل مستخدم مشرفاً:
-
-1. افتح Firebase Console
-2. Firestore Database → `users` collection
-3. اختر المستخدم
-4. غيّر `role` من `"user"` إلى `"admin"`
-5. تأكد من `isActive: true`
-
-**📖 دليل كامل**: [AUTH_SYSTEM.md](AUTH_SYSTEM.md)
-
----
-
-## 🏗️ التقنيات المستخدمة
-
-- **Frontend**: Flutter Web 3.10.7
-- **Backend**: Firebase
-  - Firestore (Database)
-  - Authentication (Google Sign-In)
-  - Storage (للصور)
-  - Hosting (للنشر)
-- **State Management**: BLoC/Cubit
-- **Navigation**: Go Router with Deep Linking
-- **UI**: Material Design 3
-
----
-
-## 📊 الحالة الحالية
-
-| المقياس | الحالة |
-|---------|--------|
-| **الكود** | ✅ جاهز للإنتاج |
-| **الأخطاء** | ✅ 0 خطأ |
-| **البناء** | ✅ ناجح |
-| **النشر** | ✅ منشور |
-| **Authentication** | ✅ مكتمل |
-| **Pagination** | ✅ مكتمل |
-| **Security Rules** | ✅ محدثة |
-
----
-
-## 🎯 الأوامر الأساسية
-
-### التطوير
+1. **Clone المشروع**
 ```bash
-# تشغيل محلياً
+git clone https://github.com/YOUR_USERNAME/Enzu-store.git
+cd Enzu-store
+```
+
+2. **تثبيت التبعيات**
+```bash
+flutter pub get
+```
+
+3. **إعداد Firebase**
+```bash
+# تسجيل الدخول لـ Firebase
+firebase login
+
+# تهيئة المشروع
+flutterfire configure
+```
+
+4. **تشغيل التطبيق**
+```bash
+# للويب
 flutter run -d chrome
 
-# بناء للإنتاج
-flutter build web --release
+# للأندرويد
+flutter run -d android
 
-# تحليل الكود
-flutter analyze
-
-# تشغيل الاختبارات
-flutter test
+# للـ iOS
+flutter run -d ios
 ```
 
-### Firebase
-```bash
-# نشر القواعد فقط
-firebase deploy --only firestore
+## 📱 الأنظمة المدعومة
 
-# نشر التطبيق فقط
-firebase deploy --only hosting
+- ✅ Web (مُحسّن)
+- ✅ Android
+- ✅ iOS
+- ✅ Windows
+- ✅ macOS
+- ✅ Linux
 
-# نشر كل شيء
-firebase deploy
-```
+## 🔐 أول مستخدم Admin
 
----
+بعد تشغيل التطبيق لأول مرة:
 
-## 📁 هيكل المشروع
+1. افتح `/admin/signup`
+2. أنشئ حساب Admin الأول
+3. استخدم `/admin` لتسجيل الدخول
+
+**معلومات مهمة**: 
+- أول مستخدم يتم تسجيله يصبح Super Admin تلقائياً
+- يمكن للـ Super Admin إضافة مشرفين آخرين
+
+## 📂 هيكل المشروع
 
 ```
 lib/
-├── app/
-│   ├── routes/              # التوجيه (Go Router)
-│   └── theme/               # الثيم والألوان
-├── core/
-│   ├── services/
-│   │   └── auth_service.dart     # خدمة المصادقة ⭐
-│   └── widgets/             # Widgets مشتركة
-├── data/
-│   ├── models/
-│   │   ├── product_model.dart
-│   │   ├── order_model.dart
-│   │   └── user_model.dart       # نموذج المستخدم ⭐
-│   └── repositories/
-│       ├── product_repository.dart
-│       ├── order_repository.dart
-│       └── user_repository.dart  # مستودع المستخدمين ⭐
-└── features/
-    ├── home/                # الصفحة الرئيسية
-    ├── products/            # صفحة المنتجات
-    ├── cart/                # السلة
-    ├── checkout/            # إتمام الطلب
-    └── admin/               # لوحة التحكم
-        ├── presentation/
-        │   └── pages/
-        │       ├── admin_dashboard_page.dart
-        │       ├── admin_products_page.dart     # مع Pagination ⭐
-        │       ├── admin_orders_page.dart       # مع Pagination ⭐
-        │       └── admin_product_form_page.dart # إصلاح costPrice ⭐
-        └── widgets/
+├── app/                    # تكوين التطبيق
+│   ├── localization/       # الترجمات
+│   ├── router/            # التوجيه
+│   └── theme/             # الثيم والألوان
+├── core/                  # الوظائف الأساسية
+│   ├── animations/        # الرسوم المتحركة
+│   ├── services/          # الخدمات
+│   ├── utils/             # الأدوات المساعدة
+│   └── widgets/           # الويدجتات المشتركة
+├── data/                  # طبقة البيانات
+│   ├── models/            # النماذج
+│   └── repositories/      # المستودعات
+└── features/              # الميزات
+    ├── home/              # الصفحة الرئيسية
+    ├── catalog/           # الكتالوج
+    ├── cart/              # السلة
+    ├── checkout/          # الدفع
+    ├── orders/            # الطلبات
+    ├── game/              # الألعاب
+    ├── admin/             # لوحة التحكم
+    └── ...
 ```
 
-⭐ = ملفات محدثة أو جديدة
+## 🔥 Firebase Setup
 
----
-
-## 🔥 Firebase Collections
-
-### `products` (المنتجات)
-```javascript
-{
-  id: string,
-  name: string,
-  nameAr: string,
-  price: number,
-  costPrice: number,        // ⭐ القيمة الشرائية
-  stock: number,
-  category: string,
-  images: string[],
-  isActive: boolean,
-  isFeatured: boolean,
-  createdAt: Timestamp
-}
+### Firestore Collections
+```
+- products              # المنتجات
+- categories           # الفئات
+- orders               # الطلبات
+- users                # المستخدمين
+- carts                # السلات
+- admin_users          # المشرفين
+- coupons              # الكوبونات
+- shipping_zones       # مناطق الشحن
+- game_attempts        # محاولات الألعاب
+- loyalty_points       # نقاط الولاء
+- expenses             # المصروفات
+- payments             # المدفوعات
 ```
 
-### `orders` (الطلبات)
-```javascript
-{
-  id: string,
-  orderNumber: string,
-  customerId: string | null,
-  items: OrderItem[],
-  total: number,
-  status: string,
-  trackingToken: string,
-  shippingAddress: Address,
-  createdAt: Timestamp
-}
-```
+### Security Rules
+تأكد من تطبيق القواعد الأمنية من ملف `firestore.rules`
 
-### `users` (المستخدمين) ⭐ جديد
-```javascript
-{
-  id: string,
-  email: string,
-  displayName: string,
-  photoUrl: string,
-  role: "user" | "admin",   // ⭐ الدور
-  isActive: boolean,        // ⭐ حالة النشاط
-  createdAt: Timestamp,
-  updatedAt: Timestamp
-}
-```
+### Storage Rules
+تأكد من تطبيق القواعد الأمنية من ملف `storage.rules`
 
----
+## 🎨 التخصيص
 
-## 🔐 قواعد الأمان
+### الألوان
+قم بتعديل `lib/app/theme/app_colors.dart`
 
-تم تطبيق قواعد أمان شاملة في Firestore:
+### الخطوط
+الخطوط موجودة في `assets/fonts/`:
+- Plus Jakarta Sans (English)
+- Tajawal (Arabic)
 
-```javascript
-// التحقق من المشرف
-function isAdmin() {
-  return isAuthenticated() && 
-         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' &&
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive == true;
-}
-```
+### الشعار
+استبدل الصور في `assets/images/`:
+- `Logo.png` - الشعار الرئيسي
+- `LogoFORTAB.png` - شعار التاب
 
-**ملاحظة**: القواعد تتحقق من `users` collection بدلاً من `admins` collection القديمة.
+## 🌐 النشر
 
----
-
-## 🌐 الروابط المهمة
-
-- **الموقع المنشور**: https://quiz-d728a.web.app
-- **لوحة التحكم**: https://quiz-d728a.web.app/admin
-- **Firebase Console**: https://console.firebase.google.com/project/quiz-d728a
-
----
-
-## 📝 التثبيت والإعداد
-
-### المتطلبات
-- Flutter SDK ^3.10.7
-- Firebase CLI
-- حساب Firebase
-
-### خطوات الإعداد
+### Web (Firebase Hosting)
 ```bash
-# 1. استنساخ المشروع
-git clone <repository-url>
-cd ecomerce
-
-# 2. تثبيت الحزم
-flutter pub get
-
-# 3. إعداد Firebase
-firebase login
-firebase init
-
-# 4. تشغيل محلياً
-flutter run -d chrome
-
-# 5. بناء ونشر
 flutter build web --release
-firebase deploy
+firebase deploy --only hosting
 ```
 
-**📖 دليل مفصل**: [FIREBASE_SETUP.md](FIREBASE_SETUP.md)
+### Android
+```bash
+flutter build apk --release
+# أو
+flutter build appbundle --release
+```
+
+### iOS
+```bash
+flutter build ios --release
+```
+
+## 📊 الميزات القادمة
+
+- [ ] إشعارات push
+- [ ] دفع إلكتروني (بطاقات)
+- [ ] تتبع الشحنات مع شركات الشحن
+- [ ] دردشة مباشرة مع الدعم
+- [ ] تقييمات ومراجعات المنتجات
+- [ ] قوائم الأمنيات
+- [ ] مقارنة المنتجات
+- [ ] تطبيق للموردين
+
+## 🤝 المساهمة
+
+نرحب بالمساهمات! الرجاء:
+1. Fork المشروع
+2. أنشئ branch جديد (`git checkout -b feature/AmazingFeature`)
+3. Commit التغييرات (`git commit -m 'Add some AmazingFeature'`)
+4. Push إلى Branch (`git push origin feature/AmazingFeature`)
+5. افتح Pull Request
+
+## 📝 الترخيص
+
+هذا المشروع مرخص تحت MIT License - انظر ملف [LICENSE](LICENSE) للتفاصيل
+
+## 📞 التواصل
+
+- **الموقع**: [enzustore.com](https://enzustore.com)
+- **البريد**: support@enzustore.com
+- **واتساب**: متاح في التطبيق
+
+## 🙏 شكر خاص
+
+شكر خاص لجميع المكتبات والأدوات مفتوحة المصدر التي جعلت هذا المشروع ممكناً:
+- Flutter Team
+- Firebase Team
+- المساهمين في المكتبات المستخدمة
 
 ---
 
-## 🧪 الاختبار
-
-### اختبار نظام المصادقة:
-
-1. افتح الموقع: https://quiz-d728a.web.app
-2. سجّل الدخول بحساب Google
-3. تحقق من Firestore أن المستخدم أُضيف في `users` collection
-4. تحقق من `role: "user"` و `isActive: true`
-5. حاول الوصول إلى `/admin` - يجب رفض الوصول
-6. في Firestore، غيّر `role` إلى `"admin"`
-7. أعد تحميل الصفحة وجرّب `/admin` - يجب السماح
-
----
-
-## 🐛 استكشاف الأخطاء
-
-### مشكلة: لا يمكن الوصول إلى لوحة التحكم
-- تحقق من `role == "admin"` في Firestore
-- تحقق من `isActive == true`
-- تحقق من تحديث قواعد Firestore
-
-### مشكلة: المنتجات لا تظهر
-- تحقق من Firestore Console
-- تحقق من `isActive: true` للمنتجات
-- تحقق من Browser Console للأخطاء
-
-### مشكلة: الصور لا تظهر
-- تحقق من Firebase Storage Rules
-- تحقق من روابط الصور في Firestore
-
----
-
-## 🚀 الخطوات التالية
-
-### تحسينات مقترحة:
-1. ✨ صفحة إدارة المستخدمين في لوحة التحكم
-2. ✨ إشعارات البريد الإلكتروني
-3. ✨ تقارير متقدمة
-4. ✨ Dark Mode
-5. ✨ PWA Support
-
----
-
-## 📄 الترخيص
-
-هذا المشروع مملوك لمتجر كوالا.  
-جميع الحقوق محفوظة © 2026
-
----
-
-<div align="center">
-
-### 🎉 جاهز للاستخدام!
-
-**صُنع بـ ❤️ بواسطة Kiro AI**
-
-🌐 **[quiz-d728a.web.app](https://quiz-d728a.web.app)**
-
-</div>
+صنع بـ ❤️ باستخدام Flutter
