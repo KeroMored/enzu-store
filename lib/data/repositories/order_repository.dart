@@ -1,5 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:cloud_functions/cloud_functions.dart';
+import 'package:dio/dio.dart';
+import 'package:firebase_core/firebase_core.dart';
 import '../../core/errors/exceptions.dart';
 import '../../core/services/firebase_service.dart';
 import '../../core/services/device_service.dart';
@@ -46,16 +47,24 @@ class OrderRepository {
   final FirebaseService _firebaseService;
   final LoyaltyPointsRepository? _loyaltyPointsRepository;
   final CouponRepository? _couponRepository;
-  final FirebaseFunctions _functions;
+  /// Region and name of the deployed `createOrder` function. The callable
+  /// SDK is not used on purpose: on Flutter web the pinned cloud_functions
+  /// version throws "Int64 accessor not supported by dart2js" before the
+  /// request is even sent, so the function is called over plain HTTPS with
+  /// the same JSON envelope the callable protocol uses.
+  static const String _functionsRegion = 'us-central1';
+  static const String _createOrderName = 'createOrder';
+
+  final Dio _dio;
 
   OrderRepository(
     this._firebaseService, {
     LoyaltyPointsRepository? loyaltyPointsRepository,
     CouponRepository? couponRepository,
-    FirebaseFunctions? functions,
+    Dio? dio,
   })  : _loyaltyPointsRepository = loyaltyPointsRepository,
         _couponRepository = couponRepository,
-        _functions = functions ?? FirebaseFunctions.instance;
+        _dio = dio ?? Dio();
 
   CollectionReference get _ordersCollection =>
       _firebaseService.firestore.collection('orders');
@@ -84,8 +93,7 @@ class OrderRepository {
     String? appliedCouponId, // ✨ معرف الكوبون المستخدم
   }) async {
     try {
-      final callable = _functions.httpsCallable('createOrder');
-      final response = await callable.call<Map<String, dynamic>>({
+      final result = await _callCreateOrder({
         'shippingAddress': shippingAddress.toJson(),
         'items': items
             .map((item) => <String, dynamic>{
@@ -106,7 +114,7 @@ class OrderRepository {
         // the server-side total, so the amount cannot be set by the client.
       });
 
-      final payload = response.data['order'];
+      final payload = result['order'];
       if (payload is! Map) {
         throw const OrderCreationException(
           'unknown',
@@ -140,12 +148,8 @@ class OrderRepository {
       }
 
       return createdOrder;
-    } on FirebaseFunctionsException catch (e) {
-      final code = _createOrderErrorCode(e);
-      final message = _createOrderErrorMessages[code] ??
-          'تعذر إتمام الطلب. تحقق من الاتصال وحاول مرة أخرى.';
-      _firebaseService.logger.e('Order creation failed: $code (${e.code})');
-      throw OrderCreationException(code, message);
+    } on OrderCreationException {
+      rethrow;
     } catch (e, stackTrace) {
       _firebaseService.logger.e(
         'Failed to create order',
@@ -156,14 +160,60 @@ class OrderRepository {
     }
   }
 
-  /// The function sends a stable machine code in `details.code`; fall back to
-  /// the callable's own error code when it is missing.
-  String _createOrderErrorCode(FirebaseFunctionsException e) {
-    final details = e.details;
-    if (details is Map && details['code'] is String) {
-      return details['code'] as String;
+  /// Posts to the `createOrder` function using the callable wire format:
+  /// `{"data": ...}` in, `{"result": ...}` or `{"error": {...}}` out.
+  Future<Map<String, dynamic>> _callCreateOrder(
+    Map<String, dynamic> data,
+  ) async {
+    final projectId = Firebase.app().options.projectId;
+    final url =
+        'https://$_functionsRegion-$projectId.cloudfunctions.net/$_createOrderName';
+
+    final Response<dynamic> response;
+    try {
+      response = await _dio.post<dynamic>(
+        url,
+        data: <String, dynamic>{'data': data},
+        options: Options(
+          contentType: 'application/json',
+          responseType: ResponseType.json,
+          validateStatus: (_) => true,
+        ),
+      );
+    } catch (e) {
+      _firebaseService.logger.e('createOrder request failed', error: e);
+      throw const OrderCreationException(
+        'unavailable',
+        'تعذر الاتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى.',
+      );
     }
-    return e.code;
+
+    final body = response.data;
+    final map = body is Map ? Map<String, dynamic>.from(body) : null;
+
+    if (response.statusCode == 200 && map != null && map['result'] is Map) {
+      return Map<String, dynamic>.from(map['result'] as Map);
+    }
+
+    String code = 'unknown';
+    final error = map?['error'];
+    if (error is Map) {
+      final details = error['details'];
+      if (details is Map && details['code'] is String) {
+        code = details['code'] as String;
+      } else if (error['status'] is String) {
+        code = (error['status'] as String).toLowerCase();
+      }
+    }
+
+    _firebaseService.logger.e(
+      'Order creation failed: $code (HTTP ${response.statusCode})',
+    );
+    throw OrderCreationException(
+      code,
+      _createOrderErrorMessages[code] ??
+          'تعذر إتمام الطلب. تحقق من الاتصال وحاول مرة أخرى.',
+    );
   }
 
   /// Get order by ID
