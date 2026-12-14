@@ -1,6 +1,6 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_core/firebase_core.dart' show FirebaseException;
-import 'package:uuid/uuid.dart';
+import 'package:cloud_functions/cloud_functions.dart';
+import '../../core/errors/exceptions.dart';
 import '../../core/services/firebase_service.dart';
 import '../../core/services/device_service.dart';
 import '../models/order_model.dart';
@@ -10,18 +10,52 @@ import '../models/shipping_address_model.dart';
 import 'loyalty_points_repository.dart';
 import 'coupon_repository.dart';
 
+/// Arabic messages for the `createOrder` function's error codes.
+///
+/// The function reports a stable code in `details.code` (for example
+/// `price-changed`), so the app can say what happened instead of showing a
+/// raw Firebase error.
+const Map<String, String> _createOrderErrorMessages = {
+  'empty-cart': 'السلة فارغة. أضف منتجات قبل إتمام الطلب.',
+  'too-many-items': 'عدد المنتجات في الطلب أكبر من الحد المسموح (50 منتج).',
+  'invalid-quantity': 'الكمية المطلوبة غير صحيحة. عدّلها وحاول مرة أخرى.',
+  'invalid-item': 'أحد المنتجات في السلة غير صحيح. احذفه وأضفه مرة أخرى.',
+  'invalid-notes': 'الملاحظات طويلة جداً. اختصرها وحاول مرة أخرى.',
+  'invalid-shipping-address':
+      'بيانات التوصيل غير مكتملة. تأكد من الاسم ورقم الهاتف والمحافظة والعنوان.',
+  'missing-idempotency-key': 'تعذر إتمام الطلب. أعد المحاولة.',
+  'invalid-idempotency-key': 'تعذر إتمام الطلب. أعد المحاولة.',
+  'invalid-totals': 'تعذر التحقق من إجمالي الطلب. حدّث الصفحة وحاول مرة أخرى.',
+  'discount-not-supported':
+      'كوبونات الخصم غير مدعومة حالياً. أزل الكوبون وحاول مرة أخرى.',
+  'invalid-customer': 'تعذر ربط الطلب بحسابك. سجّل الدخول من جديد.',
+  'product-not-found': 'أحد المنتجات لم يعد متوفراً. راجع السلة.',
+  'product-unavailable': 'أحد المنتجات لم يعد معروضاً للبيع. راجع السلة.',
+  'out-of-stock': 'الكمية المطلوبة غير متوفرة. عدّل الكمية وحاول مرة أخرى.',
+  'price-changed':
+      'تغيرت أسعار بعض المنتجات. راجع السلة ثم أعد المحاولة.',
+  'unauthenticated': 'انتهت الجلسة. سجّل الدخول من جديد ثم أعد المحاولة.',
+  'permission-denied': 'تعذر إتمام الطلب. سجّل الدخول من جديد أو حاول لاحقاً.',
+  'unavailable': 'تعذر الاتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى.',
+  'deadline-exceeded': 'استغرق الطلب وقتاً أطول من المعتاد. حاول مرة أخرى.',
+  'internal': 'حدث خطأ في الخادم. حاول مرة أخرى بعد قليل.',
+  'unknown': 'تعذر إتمام الطلب. حاول مرة أخرى.',
+};
+
 class OrderRepository {
   final FirebaseService _firebaseService;
   final LoyaltyPointsRepository? _loyaltyPointsRepository;
   final CouponRepository? _couponRepository;
-  final _uuid = const Uuid();
+  final FirebaseFunctions _functions;
 
   OrderRepository(
     this._firebaseService, {
     LoyaltyPointsRepository? loyaltyPointsRepository,
     CouponRepository? couponRepository,
+    FirebaseFunctions? functions,
   })  : _loyaltyPointsRepository = loyaltyPointsRepository,
-        _couponRepository = couponRepository;
+        _couponRepository = couponRepository,
+        _functions = functions ?? FirebaseFunctions.instance;
 
   CollectionReference get _ordersCollection =>
       _firebaseService.firestore.collection('orders');
@@ -29,8 +63,13 @@ class OrderRepository {
   CollectionReference get _productsCollection =>
       _firebaseService.firestore.collection('products');
 
-  /// Create order with atomic transaction
-  /// Returns order or throws exception
+  /// Create an order through the `createOrder` Cloud Function.
+  ///
+  /// The client only says what it wants to buy and what it displayed to the
+  /// customer; the function prices the cart from Firestore, takes the
+  /// shipping fee from shipping_zones, writes the order and decrements stock
+  /// in one transaction, and refuses the order if the server total differs
+  /// from the displayed one (see [OrderCreationException]).
   Future<OrderModel> createOrder({
     required ShippingAddressModel shippingAddress,
     required List<OrderLineItemModel> items,
@@ -45,138 +84,43 @@ class OrderRepository {
     String? appliedCouponId, // ✨ معرف الكوبون المستخدم
   }) async {
     try {
-      // Generate order number and tracking token
-      final orderNumber = _generateOrderNumber();
-      final trackingToken = _generateTrackingToken();
-      final now = DateTime.now();
+      final callable = _functions.httpsCallable('createOrder');
+      final response = await callable.call<Map<String, dynamic>>({
+        'shippingAddress': shippingAddress.toJson(),
+        'items': items
+            .map((item) => <String, dynamic>{
+                  'productId': item.productId,
+                  'quantity': item.quantity,
+                  if (item.selectedVariant != null)
+                    'selectedVariant': item.selectedVariant,
+                })
+            .toList(),
+        'customerNotes': customerNotes,
+        'customerId': customerId,
+        'idempotencyKey': idempotencyKey,
+        'subtotal': subtotal,
+        'shippingFee': shippingFee,
+        'total': total,
+        'totalDiscount': totalDiscount,
+        // `payment` is not sent: the function builds the payment record from
+        // the server-side total, so the amount cannot be set by the client.
+      });
 
-      // Create order model
-      final order = OrderModel(
-        orderNumber: orderNumber,
-        customerId: customerId,
-        shippingAddress: shippingAddress,
-        items: items,
-        payment: payment,
-        status: OrderStatus.pending,
-        subtotal: subtotal,
-        totalDiscount: totalDiscount,
-        shippingFee: shippingFee,
-        total: total,
-        customerNotes: customerNotes,
-        trackingToken: trackingToken,
-        idempotencyKey: idempotencyKey,
-        createdAt: now,
-        updatedAt: now,
-        statusHistory: [
-          OrderStatusHistory(
-            status: OrderStatus.pending,
-            timestamp: now,
-            changedBy: 'system',
-          ),
-        ],
+      final payload = response.data['order'];
+      if (payload is! Map) {
+        throw const OrderCreationException(
+          'unknown',
+          'تعذر قراءة تأكيد الطلب من الخادم. حاول مرة أخرى.',
+        );
+      }
+      final createdOrder = OrderModel.fromMap(
+        Map<String, dynamic>.from(payload),
       );
 
-      final orderDoc = _ordersCollection.doc(idempotencyKey);
+      _firebaseService.logger.i(
+        'Order created: ${createdOrder.orderNumber}',
+      );
 
-      // 0. Idempotency pre-check.
-      //    The order's document id IS the idempotency key, so a retry asks
-      //    for the exact document it would have written. Guests may only ask
-      //    "is this id free?" (the rules allow a read of a document that does
-      //    not exist and deny reading an existing order back, so one
-      //    customer's address and totals never leak to anyone holding an id).
-      //    A denied read therefore means the order is already there: this is
-      //    a retry, and the order we wrote a moment ago is the answer.
-      try {
-        final existingOrder = await orderDoc.get();
-        if (existingOrder.exists) {
-          _firebaseService.logger.w(
-            'Duplicate order attempt: $idempotencyKey',
-          );
-          return OrderModel.fromFirestore(existingOrder);
-        }
-      } on FirebaseException catch (e) {
-        if (e.code == 'permission-denied') {
-          _firebaseService.logger.w(
-            'Duplicate order attempt (already written): $idempotencyKey',
-          );
-          return order.copyWith(id: orderDoc.id);
-        }
-        rethrow;
-      }
-
-      // Execute transaction: create order + update stock
-      final createdOrder = await _firebaseService.firestore
-          .runTransaction<OrderModel>((transaction) async {
-            // Re-read inside the transaction so two tabs cannot both write.
-            final existingOrder = await transaction.get(orderDoc);
-            if (existingOrder.exists) {
-              _firebaseService.logger.w(
-                'Duplicate order attempt: $idempotencyKey',
-              );
-              return OrderModel.fromFirestore(existingOrder);
-            }
-
-            // 1. Verify stock availability for all items
-            final List<DocumentSnapshot> productSnapshots = [];
-            
-            for (final item in items) {
-              final productDoc = _productsCollection.doc(item.productId);
-              final productSnapshot = await transaction.get(productDoc);
-              
-              if (!productSnapshot.exists) {
-                throw Exception('المنتج ${item.productName} غير موجود');
-              }
-              
-              productSnapshots.add(productSnapshot);
-              
-              final productData = productSnapshot.data() as Map<String, dynamic>;
-              final currentStock = productData['stock'] as int;
-
-              if (currentStock < item.quantity) {
-                throw Exception(
-                  'المنتج ${item.productName} غير متوفر بالكمية المطلوبة. متوفر: $currentStock',
-                );
-              }
-            }
-
-            // 2. Create order document (id = idempotency key)
-            transaction.set(orderDoc, order.toFirestore());
-
-            // 3. Update stock for all items atomically
-            for (int i = 0; i < items.length; i++) {
-              final item = items[i];
-              final productSnapshot = productSnapshots[i];
-              final productDoc = _productsCollection.doc(item.productId);
-              final productData = productSnapshot.data() as Map<String, dynamic>;
-              
-              // ✨ Check if this is a bundle product
-              final isBundle = productData['isBundle'] ?? false;
-              final bundleProductIds = productData['bundleProductIds'] as List?;
-              
-              if (isBundle && bundleProductIds != null && bundleProductIds.isNotEmpty) {
-                // Bundle: خصم كل منتج في العرض المجمع
-                for (final bundleProductId in bundleProductIds) {
-                  final bundleItemDoc = _productsCollection.doc(bundleProductId);
-                  transaction.update(bundleItemDoc, {
-                    'stock': FieldValue.increment(-item.quantity),
-                    'updatedAt': FieldValue.serverTimestamp(),
-                  });
-                }
-              } else {
-                // Regular product: خصم عادي
-                transaction.update(productDoc, {
-                  'stock': FieldValue.increment(-item.quantity),
-                  'updatedAt': FieldValue.serverTimestamp(),
-                });
-              }
-            }
-
-            // Return order with ID
-            return order.copyWith(id: orderDoc.id);
-          });
-
-      _firebaseService.logger.i('Order created: ${createdOrder.orderNumber}');
-      
       // ✨ Mark coupon as used if applied
       if (appliedCouponId != null && _couponRepository != null) {
         try {
@@ -194,14 +138,32 @@ class OrderRepository {
           // Don't fail the order if coupon marking fails
         }
       }
-      
+
       return createdOrder;
+    } on FirebaseFunctionsException catch (e) {
+      final code = _createOrderErrorCode(e);
+      final message = _createOrderErrorMessages[code] ??
+          'تعذر إتمام الطلب. تحقق من الاتصال وحاول مرة أخرى.';
+      _firebaseService.logger.e('Order creation failed: $code (${e.code})');
+      throw OrderCreationException(code, message);
     } catch (e, stackTrace) {
-      _firebaseService.logger.e('Failed to create order', error: e, stackTrace: stackTrace);
-      print('❌ Order creation error: $e');
-      print('❌ Stack trace: $stackTrace');
+      _firebaseService.logger.e(
+        'Failed to create order',
+        error: e,
+        stackTrace: stackTrace,
+      );
       rethrow;
     }
+  }
+
+  /// The function sends a stable machine code in `details.code`; fall back to
+  /// the callable's own error code when it is missing.
+  String _createOrderErrorCode(FirebaseFunctionsException e) {
+    final details = e.details;
+    if (details is Map && details['code'] is String) {
+      return details['code'] as String;
+    }
+    return e.code;
   }
 
   /// Get order by ID
@@ -479,20 +441,6 @@ class OrderRepository {
       _firebaseService.logger.e('Failed to search orders', error: e);
       return [];
     }
-  }
-
-  // Helper: Generate order number (format: ORD-YYYYMMDD-XXXX)
-  String _generateOrderNumber() {
-    final now = DateTime.now();
-    final dateStr =
-        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
-    final random = _uuid.v4().substring(0, 4).toUpperCase();
-    return 'ORD-$dateStr-$random';
-  }
-
-  // Helper: Generate tracking token (UUID)
-  String _generateTrackingToken() {
-    return _uuid.v4();
   }
 
   // Helper: Validate status transitions

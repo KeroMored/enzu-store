@@ -127,10 +127,14 @@ class OrderModel extends Equatable {
 
   // Create from Firestore
   factory OrderModel.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data() as Map<String, dynamic>;
+    return OrderModel.fromMap(doc.data() as Map<String, dynamic>, id: doc.id);
+  }
 
+  /// Create from a plain map — a Firestore document, or the `order` object
+  /// the createOrder Cloud Function returns (timestamps as ISO strings).
+  factory OrderModel.fromMap(Map<String, dynamic> data, {String? id}) {
     return OrderModel(
-      id: doc.id,
+      id: id ?? data['id'] as String?,
       orderNumber: data['orderNumber'] as String,
       customerId: data['customerId'] as String?,
       shippingAddress: ShippingAddressModel.fromJson(
@@ -147,7 +151,7 @@ class OrderModel extends Equatable {
         orElse: () => OrderStatus.pending,
       ),
       subtotal: (data['subtotal'] as num).toDouble(),
-      totalDiscount: (data['totalDiscount'] as num).toDouble(),
+      totalDiscount: (data['totalDiscount'] as num?)?.toDouble() ?? 0,
       shippingFee: (data['shippingFee'] as num).toDouble(),
       total: (data['total'] as num).toDouble(),
       currency: data['currency'] as String? ?? 'EGP',
@@ -155,8 +159,8 @@ class OrderModel extends Equatable {
       adminNotes: data['adminNotes'] as String?,
       trackingToken: data['trackingToken'] as String?,
       idempotencyKey: data['idempotencyKey'] as String?,
-      createdAt: (data['createdAt'] as Timestamp).toDate(),
-      updatedAt: (data['updatedAt'] as Timestamp).toDate(),
+      createdAt: _toDateTime(data['createdAt']) ?? DateTime.now(),
+      updatedAt: _toDateTime(data['updatedAt']) ?? DateTime.now(),
       statusHistory:
           (data['statusHistory'] as List?)
               ?.map(
@@ -238,6 +242,17 @@ class OrderModel extends Equatable {
   ];
 }
 
+/// Accepts a Firestore [Timestamp], an ISO-8601 string (what the createOrder
+/// Cloud Function returns) or epoch milliseconds.
+DateTime? _toDateTime(Object? value) {
+  if (value == null) return null;
+  if (value is Timestamp) return value.toDate();
+  if (value is DateTime) return value;
+  if (value is String) return DateTime.tryParse(value);
+  if (value is num) return DateTime.fromMillisecondsSinceEpoch(value.toInt());
+  return null;
+}
+
 /// Track status changes for audit trail
 class OrderStatusHistory extends Equatable {
   final OrderStatus status;
@@ -267,7 +282,7 @@ class OrderStatusHistory extends Equatable {
         (e) => e.name == json['status'],
         orElse: () => OrderStatus.pending,
       ),
-      timestamp: (json['timestamp'] as Timestamp).toDate(),
+      timestamp: _toDateTime(json['timestamp']) ?? DateTime.now(),
       changedBy: json['changedBy'] as String?,
       notes: json['notes'] as String?,
     );

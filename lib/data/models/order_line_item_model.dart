@@ -59,9 +59,12 @@ class OrderLineItemModel extends Equatable {
       productNameAr: json['productNameAr'] as String?,
       sku: json['sku'] as String?,
       selectedVariant: json['selectedVariant'] as String?,
-      quantity: json['quantity'] as int,
+      quantity: (json['quantity'] as num).toInt(),
       unitPrice: (json['unitPrice'] as num).toDouble(),
-      unitCost: (json['unitCost'] as num).toDouble(),
+      // Orders created by the createOrder function carry no cost snapshot:
+      // cost prices are admin-only and live in product_costs. The admin
+      // reports join them by productId.
+      unitCost: (json['unitCost'] as num?)?.toDouble() ?? 0,
       imageUrl: json['imageUrl'] as String?,
       discount: json['discount'] != null
           ? (json['discount'] as num).toDouble()
