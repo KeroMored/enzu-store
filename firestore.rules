@@ -4,22 +4,45 @@ service cloud.firestore {
 
     // ============================================================
     //  Enzo Store — rules
-    //  Goal: a visitor with no account can browse products and place
-    //  an order. Nobody anonymous can read orders, customers, money
-    //  or settings, and nobody anonymous can change a price.
+    //  A visitor with no account can browse products and place an
+    //  order. Nobody else can read orders, customers, money or
+    //  settings, and nobody can change a price without being an
+    //  admin in the database.
     // ============================================================
 
-    function isAuthenticated() {
+    function isSignedIn() {
       return request.auth != null;
     }
 
-    function isAdmin() {
-      return isAuthenticated() &&
-             exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' &&
-             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isActive == true;
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
     }
 
+    // Admin identity is the `admins/{uid}` document — that is what the app
+    // checks at login (AdminRepository.getAdminById) and what storage.rules
+    // uses. `users/{uid}.role == 'admin'` is still honoured so an account
+    // set up that way keeps working, but a user can no longer write their
+    // own role, so neither path can be forged from the client.
+    function adminPath() {
+      return /databases/$(database)/documents/admins/$(request.auth.uid);
+    }
+
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        (exists(adminPath()) &&
+         get(adminPath()).data.isActive == true) ||
+        (exists(userPath()) &&
+         get(userPath()).data.role == 'admin' &&
+         get(userPath()).data.isActive == true)
+      );
+    }
+
+    // The app has a single admin tier today; super admin is kept as a
+    // separate name so a stricter rule can be added without touching callers.
     function isSuperAdmin() {
       return isAdmin();
     }
@@ -28,7 +51,8 @@ service cloud.firestore {
     // Products — public read, admin write, guests may only take stock
     // ------------------------------------------------------------
     match /products/{productId} {
-      // Needed by the checkout transaction (transaction.get on a product).
+      // Needed by the checkout transaction (transaction.get on a product)
+      // and by the product page.
       allow get: if true;
 
       // The shop grid queries active products that still have stock.
@@ -39,11 +63,18 @@ service cloud.firestore {
       allow create: if isAdmin() && validateProduct();
       allow delete: if isSuperAdmin();
 
-      allow update: if isAdmin() && validateProduct();
+      // Full document save from the admin product form, or a stock-only
+      // write from the inventory page and the cancel-order stock restore.
+      allow update: if isAdmin() && (validateProduct() || isStockOnlyUpdate());
 
       // Guests may only take stock away, only through the two fields the
       // order transaction touches, and only a normal-sized decrement.
       allow update: if isStockDecrement();
+    }
+
+    function isStockOnlyUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['stock', 'updatedAt']);
     }
 
     function isStockDecrement() {
@@ -51,7 +82,7 @@ service cloud.firestore {
       return changed.hasOnly(['stock', 'updatedAt']) &&
              request.resource.data.stock is int &&
              request.resource.data.stock >= 0 &&
-             request.resource.data.stock <= resource.data.stock &&
+             request.resource.data.stock < resource.data.stock &&
              (resource.data.stock - request.resource.data.stock) <= 100;
     }
 
@@ -65,10 +96,18 @@ service cloud.firestore {
              data.category is string && data.category.size() > 0 &&
              data.isActive is bool &&
              data.images is list &&
-             (data.costPrice == null || (data.costPrice is number && data.costPrice >= 0)) &&
+             // Cost price lives in product_costs, never on a public document.
+             !data.keys().hasAny(['costPrice', 'purchasePrice']) &&
              (data.originalPrice == null || (data.originalPrice is number && data.originalPrice >= 0)) &&
              (data.isSpecialOffer == null || data.isSpecialOffer is bool) &&
              (data.isBestSeller == null || data.isBestSeller is bool);
+    }
+
+    // ------------------------------------------------------------
+    // Product cost prices — admin only (margin data, not for the shop)
+    // ------------------------------------------------------------
+    match /product_costs/{productId} {
+      allow read, write: if isAdmin();
     }
 
     // ------------------------------------------------------------
@@ -89,13 +128,18 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------
-    // Orders — anyone may create one, nobody anonymous may read a list
+    // Orders — anyone may create one, nobody else may read one
     // ------------------------------------------------------------
     match /orders/{orderId} {
-      // A guest reads their own order by document id (an unguessable UUID)
-      // on the confirmation page, and the order transaction reads it to
-      // stay idempotent. Listing or querying orders stays admin-only.
-      allow get: if true;
+      // A guest never reads an existing order. The confirmation page shows
+      // what the client already has in memory, and the only order read the
+      // checkout needs is the idempotency check: "is this id still free?".
+      // That is the `!exists(...)` case below, which reveals nothing but
+      // whether an unguessable UUID is taken. A signed-in customer may read
+      // an order that carries their uid.
+      allow get: if isAdmin() ||
+                    (isSignedIn() && resource.data.customerId == request.auth.uid) ||
+                    !exists(/databases/$(database)/documents/orders/$(orderId));
 
       allow list: if isAdmin();
 
@@ -111,7 +155,7 @@ service cloud.firestore {
       return data.keys().hasAll([
                'orderNumber', 'shippingAddress', 'items', 'payment',
                'subtotal', 'shippingFee', 'total', 'status',
-               'createdAt', 'trackingToken'
+               'createdAt', 'updatedAt', 'trackingToken'
              ]) &&
              data.orderNumber is string && data.orderNumber.size() > 0 &&
              data.shippingAddress is map &&
@@ -124,8 +168,15 @@ service cloud.firestore {
              data.total is number && data.total >= 0 &&
              data.status == 'pending' &&
              data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
              data.trackingToken is string && data.trackingToken.size() > 0 &&
-             data.updatedAt is timestamp;
+             // An order can only be attributed to the signed-in customer.
+             (!('customerId' in data) || data.customerId == null ||
+              (isSignedIn() && data.customerId == request.auth.uid)) &&
+             // Nobody creates an order that is already confirmed or paid.
+             (data.payment.status == null || data.payment.status == 'pending') &&
+             // Guests cannot pre-fill admin bookkeeping.
+             (!('adminNotes' in data) || data.adminNotes == null);
     }
 
     function validateOrderUpdate() {
@@ -137,8 +188,13 @@ service cloud.firestore {
     // Admin-only collections
     // ------------------------------------------------------------
     match /admins/{adminId} {
-      allow read: if isAuthenticated() && request.auth.uid == adminId;
-      allow write: if isSuperAdmin();
+      // The app reads its own admin record at login.
+      allow get: if isOwner(adminId) || isAdmin();
+      allow list: if isAdmin();
+      // Creating the first admin record is a console/Admin SDK job
+      // (see ADMIN_BOOTSTRAP.md). From the client only an existing admin
+      // can add or change one.
+      allow create, update, delete: if isSuperAdmin();
     }
 
     match /expenses/{expenseId} {
@@ -171,12 +227,30 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // ------------------------------------------------------------
+    // Customers — a user sees and edits only their own profile, and
+    // can never touch role or isActive.
+    // ------------------------------------------------------------
     match /users/{userId} {
-      allow read, write: if isAuthenticated() && request.auth.uid == userId;
-      allow read: if isAdmin();
-      allow update: if isAdmin() &&
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId) &&
+                       request.resource.data.role == 'user' &&
+                       request.resource.data.isActive == true &&
+                       request.resource.data.keys().hasOnly([
+                         'email', 'displayName', 'photoUrl', 'phoneNumber',
+                         'role', 'isActive', 'createdAt', 'updatedAt'
+                       ]);
+
+      allow update: if isOwner(userId) &&
                        request.resource.data.diff(resource.data).affectedKeys()
-                       .hasOnly(['role', 'isActive', 'updatedAt']);
+                       .hasOnly(['email', 'displayName', 'photoUrl', 'phoneNumber', 'updatedAt']);
+
+      // An admin may promote, deactivate or fix a customer record.
+      allow update: if isAdmin();
+
+      allow delete: if false;
     }
 
     match /settings/{settingId} {

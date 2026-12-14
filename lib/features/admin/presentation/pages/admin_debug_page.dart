@@ -92,7 +92,6 @@ class _AdminDebugPageState extends State<AdminDebugPage> {
         'description': 'Test description',
         'descriptionAr': 'وصف تجريبي',
         'price': 100.0,
-        'costPrice': 50.0,
         'category': 'test',
         'images': [],
         'stock': 10,

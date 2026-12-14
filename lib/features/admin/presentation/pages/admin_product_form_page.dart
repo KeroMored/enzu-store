@@ -77,10 +77,8 @@ class _AdminProductFormPageState extends State<AdminProductFormPage> {
       _descriptionArController.text = widget.product!.descriptionAr;
       _priceController.text = widget.product!.price.toString();
       
-      // إصلاح: عرض القيمة الشرائية فقط إذا كانت موجودة وليست صفر
-      if (widget.product!.costPrice != null && widget.product!.costPrice! > 0) {
-        _purchasePriceController.text = widget.product!.costPrice.toString();
-      }
+      // سعر التكلفة محفوظ في product_costs وليس في مستند المنتج العام
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadCostPrice());
       
       _stockController.text = widget.product!.stock.toString();
       _stockQuantityController.text = (widget.product!.stockQuantity ?? widget.product!.stock).toString();
@@ -105,6 +103,21 @@ class _AdminProductFormPageState extends State<AdminProductFormPage> {
       }
       _selectedOfferBadge = widget.product!.offerBadge;
       _isBestSeller = widget.product!.isBestSeller;
+    }
+  }
+
+  /// سعر التكلفة في مجموعة منفصلة (product_costs) للمشرف فقط
+  Future<void> _loadCostPrice() async {
+    final productId = widget.product?.id;
+    if (productId == null || productId.isEmpty || !mounted) return;
+    try {
+      final cost =
+          await context.read<ProductRepository>().getProductCost(productId);
+      if (cost != null && cost > 0 && mounted) {
+        setState(() => _purchasePriceController.text = cost.toString());
+      }
+    } catch (e) {
+      print('⚠️ Failed to load cost price: $e');
     }
   }
 

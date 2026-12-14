@@ -1,83 +1,90 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
-    
-    // Helper function to check if user is admin
+
+    // Same admin definition as firestore.rules: the `admins/{uid}` document
+    // the app authenticates against, or a `users/{uid}` document with
+    // role == 'admin'. Both are writable only by an existing admin, so a
+    // self-registered account cannot make itself one.
     function isAdmin() {
-      return request.auth != null && 
-             firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid)) &&
-             firestore.get(/databases/(default)/documents/admins/$(request.auth.uid)).data.isActive == true;
+      return request.auth != null && (
+        (firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid)) &&
+         firestore.get(/databases/(default)/documents/admins/$(request.auth.uid)).data.isActive == true) ||
+        (firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+         firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin' &&
+         firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.isActive == true)
+      );
     }
-    
+
     // Product images - Public can ONLY read specific files (NO LIST)
     match /products/{productId}/{fileName} {
       // ✅ Public can read specific image if they know the URL
       allow get: if true;
-      
+
       // ❌ Public CANNOT list all images
       allow list: if false;
-      
+
       // ✅ Only admins can upload/delete
       allow create, update, delete: if isAdmin() && validateImageUpload();
     }
-    
+
     // Bundle images - Public can ONLY read specific files (NO LIST)
     match /bundles/{fileName} {
       // ✅ Public can read specific image if they know the URL
       allow get: if true;
-      
+
       // ❌ Public CANNOT list all images
       allow list: if false;
-      
+
       // ✅ Only admins can upload/delete
       allow create, update, delete: if isAdmin() && validateImageUpload();
     }
-    
+
     function validateImageUpload() {
       // File size limit: 5MB
       return request.resource.size < 5 * 1024 * 1024 &&
-             // Allowed image types
              request.resource.contentType.matches('image/.*') &&
              (request.resource.contentType == 'image/jpeg' ||
               request.resource.contentType == 'image/png' ||
               request.resource.contentType == 'image/jpg' ||
               request.resource.contentType == 'image/webp');
     }
-    
+
     // Expense attachments - ADMIN ONLY
     match /expenses/{expenseId}/{fileName} {
       // ✅ Only ADMIN can read
       allow get: if isAdmin();
-      
+
       // ❌ Public CANNOT list
       allow list: if false;
-      
+
       // ✅ Only ADMIN can write
       allow create, update, delete: if isAdmin() && validateAttachment();
     }
-    
+
     function validateAttachment() {
       // File size limit: 10MB
       return request.resource.size < 10 * 1024 * 1024 &&
-             // Allowed types: images and PDFs
              (request.resource.contentType.matches('image/.*') ||
               request.resource.contentType == 'application/pdf');
     }
-    
-    // User uploads (if implemented) - User can ONLY access their own
+
+    // User uploads - a user can ONLY access their own, images and PDFs only
     match /users/{userId}/{fileName} {
       // ✅ User can read their own files
       allow get: if request.auth != null && request.auth.uid == userId;
-      
+
       // ❌ User CANNOT list files
       allow list: if false;
-      
-      // ✅ User can write their own files (with size limit)
-      allow create, update, delete: if request.auth != null && 
+
+      // ✅ User can write their own files (with size and type limits)
+      allow create, update, delete: if request.auth != null &&
                                        request.auth.uid == userId &&
-                                       request.resource.size < 2 * 1024 * 1024; // 2MB limit
+                                       request.resource.size < 2 * 1024 * 1024 &&
+                                       (request.resource.contentType.matches('image/.*') ||
+                                        request.resource.contentType == 'application/pdf');
     }
-    
+
     // Deny all other paths
     match /{allPaths=**} {
       allow read, write: if false;

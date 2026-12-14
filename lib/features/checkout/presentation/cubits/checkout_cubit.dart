@@ -95,7 +95,10 @@ class CheckoutCubit extends Cubit<CheckoutState> {
 
         // Use authoritative price from database
         final unitPrice = product.discountPrice ?? product.price;
-        final unitCost = product.costPrice ?? product.price;
+        // Guests never see the cost price (product_costs is admin only), so
+        // an order no longer snapshots it; profit is worked out in the admin
+        // reports from product_costs.
+        final unitCost = product.costPrice ?? 0.0;
         final discount = product.discountPrice != null
             ? product.price - product.discountPrice!
             : 0.0;
