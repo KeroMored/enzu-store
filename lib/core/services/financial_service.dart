@@ -32,6 +32,9 @@ class FinancialService {
           .map((doc) => OrderModel.fromFirestore(doc))
           .toList();
 
+      // Cost prices live in their own admin-only collection.
+      final costs = await _loadProductCosts();
+
       // Fetch expenses in date range
       final expensesQuery = await _firebaseService.firestore
           .collection('expenses')
@@ -83,9 +86,12 @@ class FinancialService {
         // Shipping revenue
         shippingRevenue += order.shippingFee;
 
-        // COGS - use historical cost from order line items
+        // COGS - the cost snapshot on older orders, the current cost price
+        // for orders placed after costs moved out of the public document.
         for (final item in order.items) {
-          costOfGoodsSold += item.unitCost * item.quantity;
+          final unitCost =
+              item.unitCost > 0 ? item.unitCost : (costs[item.productId] ?? 0.0);
+          costOfGoodsSold += unitCost * item.quantity;
         }
 
         // Cash collected (if payment is completed)
@@ -121,7 +127,7 @@ class FinancialService {
       final netOperatingProfit = grossProfit - operatingExpenses;
 
       // Get current inventory valuation
-      final inventory = await _calculateInventoryValuation();
+      final inventory = await _calculateInventoryValuation(costs);
 
       // Purchase spending (from expenses or inventory purchases)
       // Simplified: use purchase category expenses
@@ -165,8 +171,28 @@ class FinancialService {
     }
   }
 
+  /// Cost price per product id, from the admin-only product_costs collection.
+  Future<Map<String, double>> _loadProductCosts() async {
+    try {
+      final snapshot =
+          await _firebaseService.firestore.collection('product_costs').get();
+      final costs = <String, double>{};
+      for (final doc in snapshot.docs) {
+        final data = doc.data();
+        final cost = (data['costPrice'] as num?)?.toDouble();
+        if (cost != null) costs[doc.id] = cost;
+      }
+      return costs;
+    } catch (e) {
+      _firebaseService.logger.e('Failed to load product costs', error: e);
+      return {};
+    }
+  }
+
   /// Calculate current inventory valuation
-  Future<Map<String, double>> _calculateInventoryValuation() async {
+  Future<Map<String, double>> _calculateInventoryValuation(
+    Map<String, double> costs,
+  ) async {
     try {
       final productsQuery = await _firebaseService.firestore
           .collection('products')
@@ -179,7 +205,7 @@ class FinancialService {
       for (final doc in productsQuery.docs) {
         final product = ProductModel.fromFirestore(doc);
         final stock = product.stock;
-        final costPrice = product.costPrice ?? product.price;
+        final costPrice = costs[product.id] ?? product.price;
 
         inventoryCost += costPrice * stock;
         inventorySelling += product.price * stock;

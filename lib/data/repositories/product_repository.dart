@@ -13,6 +13,58 @@ class ProductRepository {
     FirebaseConstants.productsCollection,
   );
 
+  /// Cost prices live in their own admin-only collection so they never ship
+  /// to a guest with the public product document.
+  CollectionReference get _costsCollection =>
+      _firebaseService.firestore.collection('product_costs');
+
+  /// Cost price for one product (admin screens only).
+  Future<double?> getProductCost(String productId) async {
+    try {
+      final doc = await _costsCollection.doc(productId).get();
+      if (!doc.exists) return null;
+      final value = doc.data() as Map<String, dynamic>;
+      return (value['costPrice'] as num?)?.toDouble();
+    } catch (e) {
+      _firebaseService.logger.e('Failed to read product cost', error: e);
+      return null;
+    }
+  }
+
+  /// All cost prices, keyed by product id (admin reports only).
+  Future<Map<String, double>> getProductCosts() async {
+    try {
+      final snapshot = await _costsCollection.get();
+      final costs = <String, double>{};
+      for (final doc in snapshot.docs) {
+        final data = doc.data() as Map<String, dynamic>;
+        final cost = (data['costPrice'] as num?)?.toDouble();
+        if (cost != null) costs[doc.id] = cost;
+      }
+      return costs;
+    } catch (e) {
+      _firebaseService.logger.e('Failed to read product costs', error: e);
+      return {};
+    }
+  }
+
+  /// Keep product_costs/{id} in step with the product being saved.
+  Future<void> _writeCost(String productId, double? costPrice) async {
+    try {
+      if (costPrice == null) {
+        await _costsCollection.doc(productId).delete();
+      } else {
+        await _costsCollection.doc(productId).set({
+          'costPrice': costPrice,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      }
+    } catch (e) {
+      // A missing cost price must not block saving the product itself.
+      _firebaseService.logger.e('Failed to save product cost', error: e);
+    }
+  }
+
   /// Get product by ID
   Future<ProductModel?> getProductById(String productId) async {
     try {
@@ -145,6 +197,7 @@ class ProductRepository {
   Future<String> createProduct(ProductModel product) async {
     try {
       final docRef = await _collection.add(product.toFirestore());
+      await _writeCost(docRef.id, product.costPrice);
       _firebaseService.logger.i('Product created: ${docRef.id}');
       return docRef.id;
     } catch (e) {
@@ -157,6 +210,7 @@ class ProductRepository {
   Future<void> updateProduct(ProductModel product) async {
     try {
       await _collection.doc(product.id).update(product.toFirestore());
+      await _writeCost(product.id!, product.costPrice);
       _firebaseService.logger.i('Product updated: ${product.id}');
     } catch (e) {
       _firebaseService.logger.e('Failed to update product', error: e);

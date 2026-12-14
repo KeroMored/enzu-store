@@ -1,0 +1,17 @@
+{
+  "name": "enzu-store-rules-tests",
+  "private": true,
+  "description": "Firestore/Storage security rules tests for Enzo Store",
+  "scripts": {
+    "pretest": "npm run copy-rules",
+    "copy-rules": "cp ../../firestore.rules . && cp ../../storage.rules .",
+    "test": "firebase emulators:exec --only firestore --project demo-enzu \"node test-fixed.js\"",
+    "test:storage": "firebase emulators:exec --only firestore,storage --project demo-enzu \"node test-storage.js\"",
+    "test:attacks": "firebase emulators:exec --only firestore --project demo-enzu \"node attack-proof.js\""
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
+    "firebase": "^12.19.0",
+    "firebase-tools": "^13.35.1"
+  }
+}

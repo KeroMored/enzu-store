@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:uuid/uuid.dart';
 import '../../core/services/firebase_service.dart';
 import '../../core/services/device_service.dart';
@@ -75,16 +76,38 @@ class OrderRepository {
         ],
       );
 
+      final orderDoc = _ordersCollection.doc(idempotencyKey);
+
+      // 0. Idempotency pre-check.
+      //    The order's document id IS the idempotency key, so a retry asks
+      //    for the exact document it would have written. Guests may only ask
+      //    "is this id free?" (the rules allow a read of a document that does
+      //    not exist and deny reading an existing order back, so one
+      //    customer's address and totals never leak to anyone holding an id).
+      //    A denied read therefore means the order is already there: this is
+      //    a retry, and the order we wrote a moment ago is the answer.
+      try {
+        final existingOrder = await orderDoc.get();
+        if (existingOrder.exists) {
+          _firebaseService.logger.w(
+            'Duplicate order attempt: $idempotencyKey',
+          );
+          return OrderModel.fromFirestore(existingOrder);
+        }
+      } on FirebaseException catch (e) {
+        if (e.code == 'permission-denied') {
+          _firebaseService.logger.w(
+            'Duplicate order attempt (already written): $idempotencyKey',
+          );
+          return order.copyWith(id: orderDoc.id);
+        }
+        rethrow;
+      }
+
       // Execute transaction: create order + update stock
       final createdOrder = await _firebaseService.firestore
           .runTransaction<OrderModel>((transaction) async {
-            // 0. Idempotency without a query.
-            //    The order's document id IS the idempotency key, so a retry
-            //    reads the exact document it would have written. Guests are
-            //    not allowed to query the orders collection (that would let
-            //    anyone page through every customer's order), so this has to
-            //    be a direct read of a known id.
-            final orderDoc = _ordersCollection.doc(idempotencyKey);
+            // Re-read inside the transaction so two tabs cannot both write.
             final existingOrder = await transaction.get(orderDoc);
             if (existingOrder.exists) {
               _firebaseService.logger.w(

@@ -102,7 +102,9 @@ class ProductModel extends Equatable {
       FirebaseConstants.fieldProductDescription: description,
       FirebaseConstants.fieldProductDescriptionAr: descriptionAr,
       FirebaseConstants.fieldProductPrice: price,
-      FirebaseConstants.fieldProductCostPrice: costPrice,
+      // Cost price is NOT written here: product documents are world readable
+      // (guests need them to browse and to check out) and the cost is the
+      // shop's margin. It lives in product_costs/{productId}, admin only.
       FirebaseConstants.fieldProductCategory: category,
       FirebaseConstants.fieldProductImages: images,
       FirebaseConstants.fieldProductStock: stock,
