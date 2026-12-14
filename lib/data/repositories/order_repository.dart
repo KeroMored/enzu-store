@@ -44,17 +44,6 @@ class OrderRepository {
     String? appliedCouponId, // ✨ معرف الكوبون المستخدم
   }) async {
     try {
-      // Check for duplicate order with same idempotency key
-      final existingOrder = await _ordersCollection
-          .where('idempotencyKey', isEqualTo: idempotencyKey)
-          .limit(1)
-          .get();
-
-      if (existingOrder.docs.isNotEmpty) {
-        _firebaseService.logger.w('Duplicate order attempt: $idempotencyKey');
-        return OrderModel.fromFirestore(existingOrder.docs.first);
-      }
-
       // Generate order number and tracking token
       final orderNumber = _generateOrderNumber();
       final trackingToken = _generateTrackingToken();
@@ -89,6 +78,21 @@ class OrderRepository {
       // Execute transaction: create order + update stock
       final createdOrder = await _firebaseService.firestore
           .runTransaction<OrderModel>((transaction) async {
+            // 0. Idempotency without a query.
+            //    The order's document id IS the idempotency key, so a retry
+            //    reads the exact document it would have written. Guests are
+            //    not allowed to query the orders collection (that would let
+            //    anyone page through every customer's order), so this has to
+            //    be a direct read of a known id.
+            final orderDoc = _ordersCollection.doc(idempotencyKey);
+            final existingOrder = await transaction.get(orderDoc);
+            if (existingOrder.exists) {
+              _firebaseService.logger.w(
+                'Duplicate order attempt: $idempotencyKey',
+              );
+              return OrderModel.fromFirestore(existingOrder);
+            }
+
             // 1. Verify stock availability for all items
             final List<DocumentSnapshot> productSnapshots = [];
             
@@ -112,8 +116,7 @@ class OrderRepository {
               }
             }
 
-            // 2. Create order document
-            final orderDoc = _ordersCollection.doc();
+            // 2. Create order document (id = idempotency key)
             transaction.set(orderDoc, order.toFirestore());
 
             // 3. Update stock for all items atomically

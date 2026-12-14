@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+import 'package:uuid/uuid.dart';
 import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../../app/theme/app_spacing.dart';
@@ -1025,8 +1026,10 @@ class _NewCheckoutPageState extends State<NewCheckoutPage> {
         }
       }
       
-      // Generate idempotency key (to prevent duplicate orders)
-      final idempotencyKey = DateTime.now().millisecondsSinceEpoch.toString();
+      // Idempotency key: a random UUID. It doubles as the order's document
+      // id, so it must not be guessable (a timestamp would let anyone walk
+      // the order ids), and it keeps a double-tap from creating two orders.
+      final idempotencyKey = const Uuid().v4();
       
       // Create order
       final order = await orderRepo.createOrder(
