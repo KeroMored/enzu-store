@@ -7,6 +7,7 @@ import '../../../../app/theme/app_colors.dart';
 import '../../../../app/theme/app_text_styles.dart';
 import '../../../../app/theme/app_spacing.dart';
 import '../../../../core/constants/app_constants.dart';
+import '../../../../core/errors/exceptions.dart';
 import '../../../../data/repositories/order_repository.dart';
 import '../../../../data/repositories/cart_repository.dart';
 import '../../../../data/repositories/settings_repository.dart';
@@ -45,6 +46,11 @@ class _NewCheckoutPageState extends State<NewCheckoutPage> {
   String? _selectedGovernorate; // Selected governorate
   double? _shippingFee; // Shipping fee (null until governorate is selected)
   bool _isLoadingShippingFee = false; // Loading state for shipping fee
+
+  /// One key per checkout page, created once: a double tap or a retry after a
+  /// network error replays the same order instead of creating a second one.
+  /// The createOrder function uses it as the order's document id.
+  late final String _idempotencyKey = const Uuid().v4();
 
   @override
   void initState() {
@@ -1026,11 +1032,6 @@ class _NewCheckoutPageState extends State<NewCheckoutPage> {
         }
       }
       
-      // Idempotency key: a random UUID. It doubles as the order's document
-      // id, so it must not be guessable (a timestamp would let anyone walk
-      // the order ids), and it keeps a double-tap from creating two orders.
-      final idempotencyKey = const Uuid().v4();
-      
       // Create order
       final order = await orderRepo.createOrder(
         shippingAddress: shippingAddress,
@@ -1040,7 +1041,7 @@ class _NewCheckoutPageState extends State<NewCheckoutPage> {
         totalDiscount: discount,
         shippingFee: shippingFee,
         total: total,
-        idempotencyKey: idempotencyKey,
+        idempotencyKey: _idempotencyKey,
         customerNotes: _notesController.text.trim().isEmpty 
             ? null 
             : _notesController.text.trim(),
@@ -1071,6 +1072,20 @@ class _NewCheckoutPageState extends State<NewCheckoutPage> {
             context.go('/');
           }
         });
+      }
+    } on OrderCreationException catch (e) {
+      // The function refused the order (price changed, out of stock, ...).
+      // Its Arabic message is what the customer needs to read.
+      if (context.mounted) {
+        Navigator.of(context).pop();
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.message),
+            backgroundColor: AppColors.error,
+            duration: const Duration(seconds: 4),
+          ),
+        );
       }
     } catch (e) {
       // Close loading dialog

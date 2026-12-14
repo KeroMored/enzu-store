@@ -25,11 +25,24 @@ const L = require('./lib');
   await L.check('G4. guest lists active categories', async () => {
     await L.assertSucceeds(L.getDocs(L.query(L.collection(guest(), 'categories'), L.where('isActive', '==', true))));
   });
-  await L.check('G5. guest places an order (transaction: order + stock decrement)', async () => {
-    await L.assertSucceeds(L.guestPlaceOrder(guest(), 'order-uuid-2', 2));
+  // Order creation moved to the createOrder Cloud Function: the browser no
+  // longer writes an order document or touches stock, so the guest path is
+  // "browse, then call the function".
+  await L.check('G5. guest CANNOT create an order document directly', async () => {
+    await L.assertFails(L.setDoc(L.doc(guest(), 'orders/order-uuid-2'), L.orderDoc({ idempotencyKey: 'order-uuid-2' })));
   });
-  await L.check('G6. guest retry of the same order id does not duplicate or crash', async () => {
-    await L.assertSucceeds(L.guestPlaceOrder(guest(), 'order-uuid-2', 2));
+  await L.check('G6. guest CANNOT create an order through a transaction with a stock decrement', async () => {
+    const db = guest();
+    const { runTransaction, doc, serverTimestamp } = require('firebase/firestore');
+    await L.assertFails(runTransaction(db, async (tx) => {
+      const prodRef = doc(db, 'products/p1');
+      const snap = await tx.get(prodRef);
+      tx.set(doc(db, 'orders/order-uuid-3'), L.orderDoc({ idempotencyKey: 'order-uuid-3' }));
+      tx.update(prodRef, { stock: snap.data().stock - 2, updatedAt: serverTimestamp() });
+    }));
+  });
+  await L.check('G6b. guest CANNOT probe whether an order id exists', async () => {
+    await L.assertFails(L.getDoc(L.doc(guest(), 'orders/does-not-exist')));
   });
 
   // ---------- what a guest must NOT get ----------
@@ -53,8 +66,9 @@ const L = require('./lib');
     await L.assertFails(L.setDoc(L.doc(guest(), 'products/p1'), data));
     await L.assertFails(L.updateDoc(L.doc(guest(), 'products/p1'), { price: 1 }));
   });
-  await L.check('G11. guest CANNOT raise stock, only lower it', async () => {
+  await L.check('G11. guest CANNOT change stock in either direction', async () => {
     await L.assertFails(L.updateDoc(L.doc(guest(), 'products/p1'), { stock: 999, updatedAt: L.serverTimestamp() }));
+    await L.assertFails(L.updateDoc(L.doc(guest(), 'products/p1'), { stock: 9, updatedAt: L.serverTimestamp() }));
   });
   await L.check('G12. guest CANNOT create or delete a product', async () => {
     await L.assertFails(L.setDoc(L.doc(guest(), 'products/p2'), L.product({ stock: 5 })));

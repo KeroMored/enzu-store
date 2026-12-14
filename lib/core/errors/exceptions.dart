@@ -61,3 +61,17 @@ class InsufficientStockException implements Exception {
   @override
   String toString() => message;
 }
+
+/// An order was refused by the `createOrder` Cloud Function.
+///
+/// [code] is the function's stable machine code (`price-changed`,
+/// `out-of-stock`, ...) and [message] is the Arabic text to show the customer.
+class OrderCreationException implements Exception {
+  final String code;
+  final String message;
+
+  const OrderCreationException(this.code, this.message);
+
+  @override
+  String toString() => message;
+}
