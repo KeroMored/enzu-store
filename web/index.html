@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="/">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width,initial-scale=1.0">
+  
+  <!-- SEO Meta Tags -->
+  <meta name="description" content="More Than Just Accessories">
+  <meta name="keywords" content="ENZU STORE، انزو ستور، متجر، أزياء، ساعات، حقائب، ملابس، محافظ، أحزمة، تسوق أونلاين، مصر">
+  <meta name="author" content="ENZU STORE">
+  <meta name="robots" content="index, follow">
+  
+  <!-- Open Graph Meta Tags (Facebook, LinkedIn, WhatsApp) -->
+  <meta property="og:title" content="ENZU STORE">
+  <meta property="og:description" content="More Than Just Accessories">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://enzu-store.web.app">
+  <meta property="og:image" content="https://enzu-store.web.app/assets/assets/images/LogoFORTAB.png">
+  <meta property="og:image:width" content="512">
+  <meta property="og:image:height" content="512">
+  <meta property="og:site_name" content="ENZU STORE">
+  
+  <!-- Twitter Card Meta Tags -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ENZU STORE">
+  <meta name="twitter:description" content="More Than Just Accessories">
+  <meta name="twitter:image" content="https://enzu-store.web.app/assets/assets/images/LogoFORTAB.png">
+  
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="ENZU STORE">
+  <link rel="apple-touch-icon" href="assets/assets/images/splash.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/assets/images/splash.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="assets/assets/images/splash.png"/>
+  <link rel="shortcut icon" href="assets/assets/images/splash.png"/>
+
+  <title>ENZU STORE</title>
+  <link rel="manifest" href="manifest.json">
+  
+  <!-- Preconnect to Firebase CDN for faster loading -->
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://firebasestorage.googleapis.com" crossorigin>
+  <link rel="dns-prefetch" href="https://www.gstatic.com">
+  <link rel="dns-prefetch" href="https://firebasestorage.googleapis.com">
+  
+  <!-- Firebase SDKs are initialized by Flutter - NO JS initialization needed -->
+  
+  <!-- Loading Screen -->
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+    }
+    
+    #loading-screen {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: #FAFAFA;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    
+    .loading-logo {
+      max-width: 200px;
+      height: auto;
+      margin-bottom: 40px;
+      animation: fadeIn 0.3s ease-out;
+    }
+    
+    /* Ink Drop Loading Animation (matching CenteredElegantLoading) */
+    .ink-drop-container {
+      width: 60px;
+      height: 60px;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    
+    .ink-drop {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: #D49E5E;
+      position: absolute;
+      animation: inkDrop 1.2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+    }
+    
+    @keyframes inkDrop {
+      0% {
+        transform: scale(0);
+        opacity: 1;
+      }
+      50% {
+        opacity: 0.7;
+      }
+      100% {
+        transform: scale(1);
+        opacity: 0;
+      }
+    }
+    
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(-10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+  <!-- Loading Screen -->
+  <div id="loading-screen">
+    <img src="assets/assets/images/Logo.png" alt="ENZU STORE" class="loading-logo" onerror="console.error('Failed to load logo:', this.src)" />
+    <div class="ink-drop-container">
+      <div class="ink-drop"></div>
+    </div>
+  </div>
+  
+  <!-- App Container -->
+  <div id="app-container"></div>
+  
+  <!-- Flutter Bootstrap -->
+  <script src="flutter_bootstrap.js" async></script>
+  
+  <!-- Remove loading screen when app loads -->
+  <script>
+    // Hide loading screen ONLY when Flutter renders first frame
+    window.addEventListener('flutter-first-frame', function() {
+      const loadingScreen = document.getElementById('loading-screen');
+      if (loadingScreen) {
+        loadingScreen.style.transition = 'opacity 0.3s ease-out';
+        loadingScreen.style.opacity = '0';
+        setTimeout(() => {
+          loadingScreen.remove();
+        }, 300);
+      }
+    });
+    
+    // Longer fallback timeout - 8 seconds
+    setTimeout(() => {
+      const loadingScreen = document.getElementById('loading-screen');
+      if (loadingScreen) {
+        loadingScreen.style.transition = 'opacity 0.3s ease-out';
+        loadingScreen.style.opacity = '0';
+        setTimeout(() => {
+          loadingScreen.remove();
+        }, 300);
+      }
+    }, 8000);
+  </script>
+</body>
+</html>

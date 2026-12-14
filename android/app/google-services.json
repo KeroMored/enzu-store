@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "518184003418",
+    "project_id": "quiz-d728a",
+    "storage_bucket": "quiz-d728a.appspot.com"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:518184003418:android:8aebe0973f62a89915f563",
+        "android_client_info": {
+          "package_name": "com.example.ecomerce"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDPiEgQ-ADgBlE8IJm-kOs-kXYsAqNWFTE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
